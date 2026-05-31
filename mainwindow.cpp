@@ -6,6 +6,10 @@
 #include <QDir>    // 目录操作
 #include <QStandardPaths>  // 系统路径
 #include <QDateTime>   // 时间（本代码没用到，可能是预留）
+#include <QRandomGenerator> // 生成随机数
+#include <QSettings>
+#include <QFile>
+#include <QDir>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -42,11 +46,52 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->posSlider, &QSlider::sliderMoved, this, &MainWindow::onSliderMoved);  // 进度条拖动 → 跳转到对应时间
     connect(ui->volumeSlider, &QSlider::valueChanged, this, &MainWindow::onVolumeChanged);  // 音量条拖动 → 修改音量
 
+    connect(ui->btnMode, &QPushButton::clicked, this, &MainWindow::onModeSwitchClicked); // 切换模式
+
     // 4. 启用拖拽支持
     setAcceptDrops(true);
 
     // 5. 系统托盘
     setupTrayIcon();
+
+    // 设置初始模式
+    currentMode = Sequential;
+    // 把按钮文字显示为当前模式
+    ui->btnMode->setText("顺序播放");
+    // 可以加一个按钮显示当前模式（先不做，后面建议）
+    // ---------- 读取上次播放状态（完整列表） ----------
+    QString configPath = "D:/project/AudioPlayer/config.ini";
+    QSettings settings(configPath, QSettings::IniFormat);
+
+    // 1. 读取播放列表
+    QStringList playlistStrings = settings.value("playlist").toStringList();
+    if (!playlistStrings.isEmpty()) {
+        // 清空当前列表，加载保存的列表
+        playlist.clear();
+        for (const QString &path : playlistStrings) {
+            if (QFile::exists(path)) {
+                playlist.append(QUrl::fromLocalFile(path));
+            }
+        }
+
+        // 如果加载后列表不为空，恢复播放
+        if (!playlist.isEmpty()) {
+            // 2. 读取索引（防止越界）
+            int savedIndex = settings.value("currentIndex", 0).toInt();
+            if (savedIndex >= playlist.size()) {
+                savedIndex = 0; // 越界则重置
+            }
+            currentIndex = savedIndex;
+
+            // 3. 加载歌曲并恢复进度
+            player->setSource(playlist[currentIndex]);
+            qint64 lastPos = settings.value("lastPos", 0).toLongLong();
+            if (lastPos > 0) {
+                player->setPosition(lastPos);
+            }
+            player->play();
+        }
+    }
 }
 
 MainWindow::~MainWindow()  // 析构函数：关闭窗口时释放资源  Qt 自动管理大部分内存，这里只需要清理界面。
@@ -194,9 +239,48 @@ void MainWindow::updateMetaDisplay()
 void MainWindow::onMediaStatusChanged(QMediaPlayer::MediaStatus status)
 {
     if (status == QMediaPlayer::EndOfMedia) {
-        // 歌曲播放完毕 → 自动下一曲
-        onNextClicked();
+        switch (currentMode) {
+        case Sequential:
+            if (currentIndex < playlist.size() - 1) {
+                onNextClicked();
+            }
+            break;
+        case Loop:
+            onNextClicked();
+            break;
+        case SingleLoop:
+            player->play();
+            break;
+        case Random:
+            // 随机播放：随机选一首
+            if (!playlist.isEmpty()) {
+                int randomIndex = QRandomGenerator::global()->bounded(playlist.size());
+                playFileAtIndex(randomIndex);
+            }
+            break;
+        }
     }
+}
+
+void MainWindow::onModeSwitchClicked()
+{
+    // 循环切换模式
+    switch (currentMode) {
+    case Sequential: currentMode = Loop; break;
+    case Loop: currentMode = SingleLoop; break;
+    case SingleLoop: currentMode = Random; break;
+    case Random: currentMode = Sequential; break;
+    }
+
+    // 更新按钮文字显示当前模式
+    QString modeText;
+    switch (currentMode) {
+    case Sequential: modeText = "顺序播放"; break;
+    case Loop: modeText = "列表循环"; break;
+    case SingleLoop: modeText = "单曲循环"; break;
+    case Random: modeText = "随机播放"; break;
+    }
+    ui->btnMode->setText(modeText);
 }
 
 // ---------- 系统托盘 ----------
@@ -249,4 +333,27 @@ void MainWindow::dropEvent(QDropEvent *event)
         files.append(url.toLocalFile());
     }
     loadPlaylist(files);
+}
+
+// ---------- 关闭窗口时保存播放状态 ----------
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    // 直接指定项目根目录的绝对路径
+    QString configPath = "D:/project/AudioPlayer/config.ini";
+    QSettings settings(configPath, QSettings::IniFormat);
+
+    // 1. 保存播放列表（把 QUrl 列表转成 QStringList 存储）
+    QStringList playlistStrings;
+    for (const QUrl &url : playlist) {
+        playlistStrings.append(url.toLocalFile()); // 存本地路径，避免 file:// 协议
+    }
+    settings.setValue("playlist", playlistStrings);
+
+    // 2. 保存当前索引
+    settings.setValue("currentIndex", currentIndex);
+
+    // 3. 保存当前进度
+    settings.setValue("lastPos", player->position());
+
+    event->accept();
 }

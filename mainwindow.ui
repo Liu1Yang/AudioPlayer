@@ -147,6 +147,19 @@
      <string>albumCover</string>
     </property>
    </widget>
+   <widget class="QPushButton" name="btnMode">
+    <property name="geometry">
+     <rect>
+      <x>350</x>
+      <y>310</y>
+      <width>93</width>
+      <height>28</height>
+     </rect>
+    </property>
+    <property name="text">
+     <string>模式切换</string>
+    </property>
+   </widget>
   </widget>
   <widget class="QMenuBar" name="menubar">
    <property name="geometry">

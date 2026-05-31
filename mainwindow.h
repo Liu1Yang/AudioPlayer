@@ -27,6 +27,7 @@ public:
     ~MainWindow();                          // 销毁窗口
 
 protected:
+    void closeEvent(QCloseEvent *event) override; // 记忆功能
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
 
@@ -48,11 +49,17 @@ private slots:
 
     void onTrayIconActivated(QSystemTrayIcon::ActivationReason reason); // 托盘点击
 
+    void onModeSwitchClicked();
+
 private:
     void loadPlaylist(const QStringList &files);     // 加载文件到播放列表
     void playFileAtIndex(int index);                 // 播放指定索引
     void updateMetaDisplay();                        // 更新封面和标题
     void setupTrayIcon();                            // 初始化系统托盘
+
+    // 在 MainWindow 类的 private 区域添加
+    enum PlayMode { Sequential, Loop, SingleLoop, Random };
+    PlayMode currentMode = Sequential;
 
     Ui::MainWindow *ui;
     QMediaPlayer *player;
